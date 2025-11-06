@@ -1,0 +1,15 @@
+[package]
+name = "abluo"
+version = "0.1.0"
+authors = ["Skynõx <0x536b796ec3b578@proton.me>"]
+edition = "2024"
+description = "A fast, secure, and minimalistic device wiping and formatting tool for removable drives."
+repository = "https://github.com/0x536b796ec3b578/abluo"
+license = "MIT"
+
+[dependencies]
+clap = { version = "4.5.49", features = ["derive"] }
+derive_more = { version = "2.0.1", features = ["from"] }
+indicatif = "0.18.0"
+regex = "1.12.2"
+users = "0.11.0"
