@@ -1,4 +1,4 @@
-use std::process::{Child, Command, Output, Stdio};
+use std::process::{Command, Output};
 
 use crate::error::{Error, Result};
 
@@ -59,18 +59,4 @@ pub fn execute(program: &str, args: &[&str]) -> Result<Output> {
     }
 
     Ok(output)
-}
-
-/// Spawns a long-running process (e.g. `dd`) and returns the handle.
-pub fn spawn_execute(program: &str, args: &[&str]) -> Result<Child> {
-    let child: Child = Command::new(program)
-        .args(args)
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| {
-            Error::ProgramExecution(format!("Failed to start program '{}': {}", program, e))
-        })?;
-
-    Ok(child)
 }

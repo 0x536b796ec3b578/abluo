@@ -56,7 +56,7 @@ Abluo relies on several system utilities for low-level disk operations:
 | blockdev | Fetching block size and geometry |
 |parted	| Partition table and partition creation |
 | mkfs.fat / mkfs.exfat |	Filesystem creation |
-| dd, wipefs, sync	| Device writing and metadata cleanup |
+| wipefs, sync	| Device writing and metadata cleanup |
 
 These dependencies are verified automatically at runtime.
 If any are missing, Abluo will provide a clear error message before proceeding.

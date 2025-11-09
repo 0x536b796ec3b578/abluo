@@ -1,18 +1,18 @@
-use indicatif::ProgressBar;
 use std::{
     borrow::Cow,
-    fs::File,
-    io::Read,
+    cmp::min,
+    fs::OpenOptions,
+    io::Write,
     path::{Path, PathBuf},
-    process::{Child, Command, Output, id},
+    process::{Command, Output, id},
     thread::sleep,
     time::Duration,
 };
 
 use crate::{
-    device::Information,
+    device::{Information, parse_size_to_bytes},
     error::{Error, Result},
-    system::{execute, spawn_execute},
+    system::execute,
     ui::Ui,
 };
 
@@ -148,83 +148,32 @@ fn wait_for_mapper(mapper_name: &str) -> Result<PathBuf> {
     Err(Error::DeviceNotFound(mapper_name.to_string()))
 }
 
-/// Fills the encrypted container with zeros using `dd`, tracking progress via `/proc/<pid>/io`.
+/// Fills the encrypted container with zeros.
 pub fn fill_with_zero(ui: &Ui, encrypted_container: &Path, device: &Information) -> Result<()> {
     ui.info(&format!(
-        "  $ dd if=/dev/zero of={} bs={} oflag=direct conv=fsync",
+        " $ dd if=/dev/zero of={} bs={} oflag=direct conv=fsync",
         encrypted_container.display(),
         device.optimal_block_size
     ));
 
-    let mut child: Child = spawn_execute(
-        "dd",
-        &[
-            "if=/dev/zero",
-            &format!("of={}", encrypted_container.display()),
-            &format!("bs={}", device.optimal_block_size),
-            "oflag=direct",
-            "conv=fsync",
-        ],
-    )?;
+    let mut file = OpenOptions::new().write(true).open(encrypted_container)?;
+    let block_bytes = parse_size_to_bytes(&device.optimal_block_size)?;
+    let buffer = vec![0u8; block_bytes];
+    let pb = ui.progress_bar(device.block_size);
 
-    track_progress(ui, &mut child, device)?;
-    wait_dd_completion(child)?;
-    Ok(())
-}
-
-/// Tracks `dd` progress by reading `/proc/<pid>/io` for written bytes.
-fn track_progress(ui: &Ui, child: &mut Child, device: &Information) -> Result<()> {
-    let pid: u32 = child.id();
-    let proc_io_path: String = format!("/proc/{}/io", pid);
-    let pb: ProgressBar = ui.progress_bar(device.block_size);
-    let poll: Duration = Duration::from_millis(100);
-    let mut last_written: u64 = 0u64;
-
-    while child
-        .try_wait()
-        .map_err(|e| Error::ProgramExecution(format!("Check of 'dd' failed: {}", e)))?
-        .is_none()
-    {
-        if let Ok(mut f) = File::open(&proc_io_path) {
-            let mut contents = String::new();
-            if f.read_to_string(&mut contents).is_ok()
-                && let Some(line) = contents.lines().find(|l| l.starts_with("write_bytes:"))
-                && let Some(bytes_str) = line.split_whitespace().nth(1)
-                && let Ok(bytes_written) = bytes_str.parse::<u64>()
-                && bytes_written > last_written
-            {
-                last_written = bytes_written;
-                pb.set_position(bytes_written.min(device.block_size));
-            }
-        }
-        sleep(poll);
+    let mut written = 0u64;
+    while written < device.block_size {
+        let to_write = min(
+            device.physical_block_size as u64,
+            device.block_size - written,
+        ) as usize;
+        file.write_all(&buffer[..to_write])?;
+        written += to_write as u64;
+        pb.set_position(written);
     }
 
-    pb.set_position(device.block_size);
+    file.sync_all()?;
     pb.finish_with_message("Done");
-
-    Ok(())
-}
-
-/// Waits for the `dd` process to complete and handles common exit conditions.
-pub fn wait_dd_completion(child: Child) -> Result<()> {
-    let output: Output = child
-        .wait_with_output()
-        .map_err(|e| Error::ProgramExecution(format!("Failed to wait for 'dd': {}", e)))?;
-
-    let stderr: String = String::from_utf8_lossy(&output.stderr).to_lowercase();
-    let stdout: String = String::from_utf8_lossy(&output.stdout).to_lowercase();
-
-    if !output.status.success() {
-        if stderr.contains("no space left on device") || stdout.contains("no space left on device")
-        {
-            return Ok(());
-        }
-        return Err(Error::ProgramExecution(format!(
-            "dd failed: {}",
-            stderr.trim()
-        )));
-    }
 
     Ok(())
 }

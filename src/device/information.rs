@@ -75,3 +75,30 @@ pub fn collect_information(device: &str) -> Result<Information> {
         optimal_filesystem: device_optimal_filesystem,
     })
 }
+
+/// Parses size strings like "8M" or "512K" into bytes.
+pub fn parse_size_to_bytes(s: &str) -> Result<usize> {
+    let s = s.trim().to_lowercase();
+    let (num_part, unit_part) = s
+        .chars()
+        .partition::<String, _>(|c| c.is_ascii_digit() || *c == '.');
+
+    let value: f64 = num_part
+        .parse()
+        .map_err(|_| Error::InvalidInput(format!("Invalid numeric value in block size '{}'", s)))?;
+
+    let bytes = match unit_part.trim() {
+        "" => value,
+        "k" | "kb" => value * 1024.0,
+        "m" | "mb" => value * 1024.0 * 1024.0,
+        "g" | "gb" => value * 1024.0 * 1024.0 * 1024.0,
+        other => {
+            return Err(Error::InvalidInput(format!(
+                "Unknown size suffix '{}'. Expected '', K, M, or G.",
+                other
+            )));
+        }
+    };
+
+    Ok(bytes as usize)
+}
