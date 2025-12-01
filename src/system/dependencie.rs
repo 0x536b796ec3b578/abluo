@@ -6,18 +6,11 @@ use crate::error::{Error, Result};
 ///
 /// Required tools:
 /// - `cryptsetup`: for encryption and secure wiping
-/// - `blockdev`: to query device size and info
 /// - `parted`: to manage partition tables
 /// - `mkfs.vfat` / `mkfs.fat`: to format FAT32
 /// - `mkfs.exfat`: to format exFAT
 pub fn check_dependencies() -> Result<()> {
-    let programs: [&'static str; 5] = [
-        "cryptsetup",
-        "blockdev",
-        "parted",
-        "mkfs.vfat",
-        "mkfs.exfat",
-    ];
+    let programs: [&'static str; 4] = ["cryptsetup", "parted", "mkfs.vfat", "mkfs.exfat"];
 
     for &program in &programs {
         if !program_available(program) {

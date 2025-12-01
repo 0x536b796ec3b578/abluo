@@ -11,5 +11,6 @@ license = "MIT"
 clap = { version = "4.5.49", features = ["derive"] }
 derive_more = { version = "2.0.1", features = ["from"] }
 indicatif = "0.18.0"
+nix = { version = "0.30.1", features = ["user"] }
 regex = "1.12.2"
-users = "0.11.0"
+rustix = { version = "1.1.2", features = ["fs"] }

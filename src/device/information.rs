@@ -1,17 +1,17 @@
 use std::{
-    fs::{canonicalize, read_to_string},
+    fs::{File, canonicalize, read_to_string},
+    io::{Seek, SeekFrom},
     path::PathBuf,
-    process::Output,
 };
 
-use crate::{Result, error::Error, system::execute};
+use crate::{Result, error::Error};
 
 /// Represents a block device's key physical and logical attributes.
 #[derive(Debug)]
 pub struct Information {
     pub path: PathBuf,
     pub physical_block_size: u32,
-    pub optimal_block_size: String,
+    pub optimal_block_size: usize,
     pub block_size: u64,
     pub optimal_scheme: String,
     pub optimal_filesystem: String,
@@ -31,74 +31,47 @@ pub fn collect_information(device: &str) -> Result<Information> {
         .ok_or_else(|| Error::DeviceNotFound(device.to_string()))?
         .to_string();
 
-    let device_physical_block_size: u32 = read_to_string(format!(
-        "/sys/block/{}/queue/physical_block_size",
-        device_name
-    ))?
-    .trim()
-    .parse::<u32>()
-    .map_err(|_| {
-        Error::ParsePhysicalBlockSize(format!(
-            "Failed to parse physical_block_size from {}",
-            device_name
-        ))
-    })?;
+    // 1. Get Physical Block Size
+    let device_physical_block_size: u32 =
+        read_sysfs_u32(&device_name, "physical_block_size").unwrap_or(512); // Fallback to 512 if missing
 
-    let device_optimal_block_size: String = format!(
-        "{}M",
-        ((device_physical_block_size as u64 * 8192).clamp(4 * 1024 * 1024, 64 * 1024 * 1024)
-            / (1024 * 1024))
-    );
+    // 2. Determine Optimal Block Size (Buffer Size)
+    // First, try to read what the kernel/device recommends
+    let sys_optimal_io_size: u32 = read_sysfs_u32(&device_name, "optimal_io_size").unwrap_or(0);
 
-    let blockdev_output: Output =
-        execute("blockdev", &["--getsize64", &device_path.to_string_lossy()])?;
-    let device_block_size: u64 = String::from_utf8_lossy(&blockdev_output.stdout)
-        .trim()
-        .parse::<u64>()
-        .map_err(|_| Error::DeviceNotFound(device.to_string()))?;
+    let optimal_size: usize = if sys_optimal_io_size > 0 {
+        sys_optimal_io_size as usize
+    } else {
+        // Fallback: (Physical * 8192), clamped between 4MB and 64MB
+        ((device_physical_block_size as u64 * 8192).clamp(4 * 1024 * 1024, 64 * 1024 * 1024))
+            as usize
+    };
 
-    let size_gib: f64 = device_block_size as f64 / 1024f64 / 1024f64 / 1024f64;
+    // 3. Get Device Capacity (using Seek, as you implemented)
+    let mut file = File::open(&device_path).map_err(Error::Io)?;
+    let device_block_size = file.seek(SeekFrom::End(0)).map_err(Error::Io)?;
+
+    // 4. Determine Scheme & Filesystem
+    let size_gib: f64 = device_block_size as f64 / 1024.0_f64.powi(3);
     let (device_optimal_scheme, device_optimal_filesystem): (String, String) = if size_gib <= 32.0 {
-        // Small to medium devices (≤32 GiB): prefer MBR + FAT32
         ("mbr".to_string(), "fat32".to_string())
     } else {
-        // Larger devices (>32 GiB): prefer GPT + exFAT
         ("gpt".to_string(), "exfat".to_string())
     };
 
     Ok(Information {
         path: device_path,
         physical_block_size: device_physical_block_size,
-        optimal_block_size: device_optimal_block_size,
+        optimal_block_size: optimal_size,
         block_size: device_block_size,
         optimal_scheme: device_optimal_scheme,
         optimal_filesystem: device_optimal_filesystem,
     })
 }
 
-/// Parses size strings like "8M" or "512K" into bytes.
-pub fn parse_size_to_bytes(s: &str) -> Result<usize> {
-    let s = s.trim().to_lowercase();
-    let (num_part, unit_part) = s
-        .chars()
-        .partition::<String, _>(|c| c.is_ascii_digit() || *c == '.');
-
-    let value: f64 = num_part
-        .parse()
-        .map_err(|_| Error::InvalidInput(format!("Invalid numeric value in block size '{}'", s)))?;
-
-    let bytes = match unit_part.trim() {
-        "" => value,
-        "k" | "kb" => value * 1024.0,
-        "m" | "mb" => value * 1024.0 * 1024.0,
-        "g" | "gb" => value * 1024.0 * 1024.0 * 1024.0,
-        other => {
-            return Err(Error::InvalidInput(format!(
-                "Unknown size suffix '{}'. Expected '', K, M, or G.",
-                other
-            )));
-        }
-    };
-
-    Ok(bytes as usize)
+/// Helper to read integers from /sys/block/...
+fn read_sysfs_u32(device_name: &str, property: &str) -> Option<u32> {
+    read_to_string(format!("/sys/block/{}/queue/{}", device_name, property))
+        .ok()
+        .and_then(|content| content.trim().parse::<u32>().ok())
 }

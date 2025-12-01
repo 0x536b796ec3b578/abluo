@@ -1,4 +1,4 @@
-use clap::{ArgGroup, Parser, command};
+use clap::{ArgGroup, Parser, ValueEnum, command};
 
 #[derive(Parser, Debug)]
 #[command(version, about, long_about = None)]
@@ -20,7 +20,7 @@ pub struct Parameters {
 
     /// Specify the desired formatting type (fat32/exfat)
     #[arg(short = 'f', long)]
-    pub format: Option<String>,
+    pub format: Option<FileSystem>,
 
     /// Wipe the device only (does not create a partition and format the disk)
     #[arg(long)]
@@ -29,6 +29,12 @@ pub struct Parameters {
     /// Verbose mode (-v)
     #[clap(short, long)]
     pub verbose: bool,
+}
+
+#[derive(Debug, Clone, ValueEnum)]
+pub enum FileSystem {
+    Fat32,
+    Exfat,
 }
 
 pub fn parse() -> Parameters {

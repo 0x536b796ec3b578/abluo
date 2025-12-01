@@ -1,5 +1,3 @@
-use users::get_current_uid;
-
 use crate::error::{Error, Result};
 
 /// Ensures the program runs as root on a supported OS.
@@ -7,14 +5,15 @@ use crate::error::{Error, Result};
 /// - On Linux: checks UID == 0
 /// - On others: returns `UnsupportedOS`
 pub fn check_root() -> Result<()> {
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     {
-        if get_current_uid() != 0 {
+        use nix::unistd::Uid;
+        if !Uid::effective().is_root() {
             return Err(Error::NonRootUser());
         }
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(unix))]
     {
         return Err(Error::UnsupportedOS());
     }

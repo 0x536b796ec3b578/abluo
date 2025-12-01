@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use crate::{
-    cli::Parameters,
+    cli::{FileSystem, Parameters},
     device::Information,
     error::{Error, Result},
     system::execute,
@@ -56,13 +56,9 @@ fn select_filesystem(
             ))),
         }
     } else {
-        match parameters.format.as_deref() {
-            Some("fat32") => Ok(("fat32", "mkfs.fat")),
-            Some("exfat") => Ok(("exfat", "mkfs.exfat")),
-            Some(other) => Err(Error::InvalidInput(format!(
-                "Unsupported filesystem format '{}'. Choose 'fat32' or 'exfat'.",
-                other
-            ))),
+        match parameters.format {
+            Some(FileSystem::Fat32) => Ok(("fat32", "mkfs.fat")),
+            Some(FileSystem::Exfat) => Ok(("exfat", "mkfs.exfat")),
             None => Err(Error::InvalidInput(
                 "No filesystem format provided. Use '--format fat32|exfat' or '--auto'."
                     .to_string(),

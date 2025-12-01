@@ -1,5 +1,5 @@
 use crate::{
-    cli::Parameters,
+    cli::{FileSystem, Parameters},
     device::Information,
     error::{Error, Result},
     system::execute,
@@ -36,13 +36,9 @@ pub fn fetch_scheme_and_fstype(
         ));
     }
 
-    match parameters.format.as_deref() {
-        Some("fat32") => Ok(("mbr".to_string(), "fat32".to_string())),
-        Some("exfat") => Ok(("gpt".to_string(), "exfat".to_string())),
-        Some(other) => Err(Error::InvalidInput(format!(
-            "Unsupported filesystem format '{}'. Choose 'fat32' or 'exfat'.",
-            other
-        ))),
+    match parameters.format {
+        Some(FileSystem::Fat32) => Ok(("mbr".to_string(), "fat32".to_string())),
+        Some(FileSystem::Exfat) => Ok(("gpt".to_string(), "exfat".to_string())),
         None => Err(Error::InvalidInput(
             "No filesystem format provided. Use '--format fat32|exfat' or '--auto'.".to_string(),
         )),

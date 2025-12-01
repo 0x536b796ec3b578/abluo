@@ -53,7 +53,6 @@ Abluo relies on several system utilities for low-level disk operations:
 | Tool | Purpose |
 | ---- | ------- |
 | cryptsetup | Encrypted container creation & LUKS header management |
-| blockdev | Fetching block size and geometry |
 |parted	| Partition table and partition creation |
 | mkfs.fat / mkfs.exfat |	Filesystem creation |
 | wipefs, sync	| Device writing and metadata cleanup |

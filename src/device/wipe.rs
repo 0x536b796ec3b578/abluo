@@ -1,7 +1,8 @@
+use rustix::fs::{CWD, Mode, OFlags, openat};
 use std::{
     borrow::Cow,
     cmp::min,
-    fs::OpenOptions,
+    fs::File,
     io::Write,
     path::{Path, PathBuf},
     process::{Command, Output, id},
@@ -10,7 +11,7 @@ use std::{
 };
 
 use crate::{
-    device::{Information, parse_size_to_bytes},
+    device::Information,
     error::{Error, Result},
     system::execute,
     ui::Ui,
@@ -148,7 +149,7 @@ fn wait_for_mapper(mapper_name: &str) -> Result<PathBuf> {
     Err(Error::DeviceNotFound(mapper_name.to_string()))
 }
 
-/// Fills the encrypted container with zeros.
+/// Fills the device with zeros using optimal buffer sizes and Direct I/O.
 pub fn fill_with_zero(ui: &Ui, encrypted_container: &Path, device: &Information) -> Result<()> {
     ui.info(&format!(
         " $ dd if=/dev/zero of={} bs={} oflag=direct conv=fsync",
@@ -156,24 +157,50 @@ pub fn fill_with_zero(ui: &Ui, encrypted_container: &Path, device: &Information)
         device.optimal_block_size
     ));
 
-    let mut file = OpenOptions::new().write(true).open(encrypted_container)?;
-    let block_bytes = parse_size_to_bytes(&device.optimal_block_size)?;
-    let buffer = vec![0u8; block_bytes];
-    let pb = ui.progress_bar(device.block_size);
+    // 1. Open with O_DIRECT using rustix (safer wrapper than libc)
+    let mut file = File::from(openat(
+        CWD,
+        encrypted_container,
+        OFlags::WRONLY | OFlags::DIRECT | OFlags::DSYNC,
+        Mode::empty(),
+    )?);
 
+    // 2. Use the full optimal block size
+    let buffer_size = device.optimal_block_size;
+
+    // 3. Create Aligned Buffer (Safe Rust)
+    //    O_DIRECT requires the memory buffer to be aligned to the block size (usually 4096).
+    let (mut raw_buffer, offset) = create_aligned_buffer(buffer_size, 4096);
+    let buffer = &mut raw_buffer[offset..offset + buffer_size];
+
+    let pb = ui.progress_bar(device.block_size);
     let mut written = 0u64;
+
     while written < device.block_size {
-        let to_write = min(
-            device.physical_block_size as u64,
-            device.block_size - written,
-        ) as usize;
+        let remaining = device.block_size - written;
+        let to_write = min(buffer.len() as u64, remaining) as usize;
+
         file.write_all(&buffer[..to_write])?;
         written += to_write as u64;
         pb.set_position(written);
     }
 
+    // 4. Final flush to ensure hardware buffers are empty
     file.sync_all()?;
     pb.finish_with_message("Done");
 
     Ok(())
+}
+
+/// Allocates a buffer that is guaranteed to be aligned to `align` bytes.
+fn create_aligned_buffer(size: usize, align: usize) -> (Vec<u8>, usize) {
+    // Allocate extra space to ensure we can find an aligned offset within the vector
+    let raw_vec = vec![0u8; size + align];
+
+    // Calculate alignment offset
+    let address = raw_vec.as_ptr() as usize;
+    let remainder = address % align;
+    let offset = if remainder == 0 { 0 } else { align - remainder };
+
+    (raw_vec, offset)
 }
